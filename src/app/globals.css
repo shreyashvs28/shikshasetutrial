@@ -1,1 +1,603 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Dark mode is class-based: <html class="dark">, set before first paint. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* -------------------------------------------------------------------------
+   Design tokens
+   Colors are OKLCH. Every text/background pair below was checked for WCAG AA
+   (4.5:1 text, 3:1 focus ring) in both themes, including tone text on its
+   own 12% tint, which is how StatusPill and Badge render.
+   ------------------------------------------------------------------------- */
+
+:root {
+  /* Neutrals: warm paper and ink */
+  --background: oklch(0.986 0.003 85);
+  --foreground: oklch(0.21 0.014 60);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.014 60);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.014 60);
+  --primary: oklch(0.23 0.014 60);
+  --primary-foreground: oklch(0.985 0.003 85);
+  --secondary: oklch(0.958 0.005 80);
+  --secondary-foreground: oklch(0.25 0.014 60);
+  --muted: oklch(0.962 0.004 80);
+  --muted-foreground: oklch(0.5 0.013 65);
+  --accent: oklch(0.952 0.006 80);
+  --accent-foreground: oklch(0.23 0.014 60);
+  --border: oklch(0.912 0.006 80);
+  /* Form-control boundaries: at least 3:1 against card and background (WCAG 1.4.11) */
+  --input: oklch(0.65 0.012 70);
+  --ring: oklch(0.6 0.16 50);
+
+  /* The one strong accent: saffron */
+  --brand: oklch(0.765 0.162 62);
+  --brand-foreground: oklch(0.22 0.04 50);
+  --brand-ink: oklch(0.53 0.15 48);
+
+  /* Semantic tones (text-safe on their own 12% tint) */
+  --success: oklch(0.5 0.12 158);
+  --info: oklch(0.5 0.15 255);
+  --progress: oklch(0.5 0.18 295);
+  --warning: oklch(0.51 0.13 70);
+  --destructive: oklch(0.54 0.2 27);
+
+  --chart-1: var(--brand);
+  --chart-2: var(--info);
+  --chart-3: var(--success);
+  --chart-4: var(--progress);
+  --chart-5: oklch(0.7 0.012 65);
+
+  --sidebar: oklch(0.975 0.004 80);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* Shape */
+  --radius: 0.7rem;
+
+  /* Elevation: warm-tinted, layered, low alpha */
+  --elevation-xs: 0 1px 2px 0 oklch(0.35 0.02 60 / 0.06);
+  --elevation-sm: 0 1px 2px 0 oklch(0.35 0.02 60 / 0.06), 0 1px 3px 0 oklch(0.35 0.02 60 / 0.08);
+  --elevation-md: 0 1px 2px 0 oklch(0.35 0.02 60 / 0.05), 0 4px 12px -2px oklch(0.35 0.02 60 / 0.1);
+  --elevation-lg:
+    0 2px 4px -1px oklch(0.35 0.02 60 / 0.06), 0 12px 28px -6px oklch(0.35 0.02 60 / 0.14);
+  --elevation-xl:
+    0 4px 8px -2px oklch(0.35 0.02 60 / 0.06), 0 24px 48px -12px oklch(0.35 0.02 60 / 0.2);
+  --highlight: inset 0 1px 0 0 oklch(1 0 0 / 0.28);
+}
+
+.dark {
+  --background: oklch(0.165 0.007 60);
+  --foreground: oklch(0.958 0.004 85);
+  --card: oklch(0.198 0.008 60);
+  --card-foreground: oklch(0.958 0.004 85);
+  --popover: oklch(0.215 0.008 60);
+  --popover-foreground: oklch(0.958 0.004 85);
+  --primary: oklch(0.958 0.004 85);
+  --primary-foreground: oklch(0.2 0.012 60);
+  --secondary: oklch(0.255 0.008 60);
+  --secondary-foreground: oklch(0.94 0.004 85);
+  --muted: oklch(0.238 0.008 60);
+  --muted-foreground: oklch(0.71 0.012 70);
+  --accent: oklch(0.262 0.009 60);
+  --accent-foreground: oklch(0.958 0.004 85);
+  --border: oklch(1 0 0 / 0.09);
+  --input: oklch(0.52 0.012 70);
+  --ring: oklch(0.78 0.15 62);
+
+  --brand: oklch(0.79 0.155 64);
+  --brand-foreground: oklch(0.2 0.04 50);
+  --brand-ink: oklch(0.82 0.13 66);
+
+  --success: oklch(0.78 0.14 158);
+  --info: oklch(0.78 0.11 250);
+  --progress: oklch(0.78 0.12 295);
+  --warning: oklch(0.84 0.13 85);
+  --destructive: oklch(0.71 0.18 25);
+
+  --chart-5: oklch(0.55 0.012 65);
+
+  --sidebar: oklch(0.18 0.008 60);
+
+  --elevation-xs: 0 1px 2px 0 oklch(0 0 0 / 0.3);
+  --elevation-sm: 0 1px 2px 0 oklch(0 0 0 / 0.3), 0 1px 3px 0 oklch(0 0 0 / 0.25);
+  --elevation-md: 0 1px 2px 0 oklch(0 0 0 / 0.3), 0 4px 12px -2px oklch(0 0 0 / 0.4);
+  --elevation-lg: 0 2px 4px -1px oklch(0 0 0 / 0.3), 0 12px 28px -6px oklch(0 0 0 / 0.5);
+  --elevation-xl: 0 4px 8px -2px oklch(0 0 0 / 0.35), 0 24px 48px -12px oklch(0 0 0 / 0.6);
+  --highlight: inset 0 1px 0 0 oklch(1 0 0 / 0.08);
+}
+
+/* Theme-dependent tokens exposed as Tailwind utilities */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-ink: var(--brand-ink);
+
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-progress: var(--progress);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Fonts are loaded with next/font in app/layout.tsx */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --inset-shadow-highlight: var(--highlight);
+}
+
+/* Static tokens */
+@theme {
+  /* Type scale: fluid display sizes, fixed UI sizes */
+  --text-display: clamp(2.75rem, 1.9rem + 3.4vw, 4.75rem);
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.025em;
+  --text-title: clamp(2rem, 1.6rem + 1.6vw, 3rem);
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.02em;
+  --text-heading: clamp(1.5rem, 1.3rem + 0.8vw, 2rem);
+  --text-heading--line-height: 1.15;
+  --text-heading--letter-spacing: -0.015em;
+  --text-subheading: 1.25rem;
+  --text-subheading--line-height: 1.35;
+  --text-subheading--letter-spacing: -0.01em;
+  --text-eyebrow: 0.75rem;
+  --text-eyebrow--line-height: 1rem;
+  --text-eyebrow--letter-spacing: 0.08em;
+  /* Small UI text: hints, meta lines, captions, table details (13px) */
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.25rem;
+
+  /* Layout */
+  --container-page: 76rem;
+
+  /* Motion */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+
+  --animate-shimmer: shimmer-sweep 1.6s var(--ease-snappy) infinite;
+  --animate-live: live-ring 2s var(--ease-out-quint) infinite;
+
+  @keyframes shimmer-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes live-ring {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    70%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+}
+
+/* Scroll-driven entrance. Pure CSS: content is never hidden when JS is off,
+   and browsers without scroll timelines simply show it. */
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    translate: 0 1.25rem;
+  }
+}
+
+@utility reveal {
+  @supports (animation-timeline: view()) {
+    animation: reveal-in linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+
+/* Landing hero: a slow gradient mesh behind a floating coupon. All loops are long and
+   low-amplitude, and the reduced-motion rule at the end of this file stops them. */
+@keyframes mesh-drift-a {
+  to {
+    translate: 12% 10%;
+    scale: 1.15;
+  }
+}
+@keyframes mesh-drift-b {
+  to {
+    translate: -14% 8%;
+    scale: 0.9;
+  }
+}
+@keyframes mesh-drift-c {
+  to {
+    translate: 8% -12%;
+    scale: 1.1;
+  }
+}
+@keyframes ticket-float {
+  to {
+    translate: 0 -8px;
+  }
+}
+@keyframes strike-draw {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes chip-pop {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.96;
+  }
+}
+
+@utility animate-mesh-a {
+  animation: mesh-drift-a 22s ease-in-out infinite alternate;
+}
+@utility animate-mesh-b {
+  animation: mesh-drift-b 26s ease-in-out infinite alternate;
+}
+@utility animate-mesh-c {
+  animation: mesh-drift-c 19s ease-in-out infinite alternate;
+}
+@utility animate-ticket-float {
+  animation: ticket-float 5s ease-in-out infinite alternate;
+}
+@utility animate-strike {
+  transform-origin: left center;
+  animation: strike-draw 0.7s var(--ease-out-quint) 0.6s both;
+}
+/* Progress bars and segments grow from the left when they first appear. */
+@utility animate-fill-x {
+  transform-origin: left center;
+  animation: fill-x 0.7s var(--ease-out-quint) both;
+}
+@keyframes fill-x {
+  from {
+    scale: 0 1;
+  }
+}
+@utility animate-chip {
+  animation: chip-pop 0.6s var(--ease-out-quint) both;
+}
+
+@utility page-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: var(--container-page);
+  padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+/* Single-column pages (notifications, settings, a coupon, forms): one reading width. */
+@utility page-narrow {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 48rem;
+}
+
+/*
+ * A page's vertical rhythm. `stack-4/6/8` stacks sections with that gap; the page title
+ * (PageHeader) always sits --header-gap above the first section, whatever the gap, so
+ * every page has the same distance from title to content.
+ */
+@utility stack-* {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--spacing) * --value(integer));
+  /* Set on the direct children only (the property doesn't inherit), so a header nested
+     deeper in some other container isn't pulled up by this gap. */
+  & > * {
+    --stack-gap: calc(var(--spacing) * --value(integer));
+  }
+}
+
+/*
+ * On touch screens, grows a small control's hit area to at least 40×40px without changing
+ * its look. The element must be positioned (relative/absolute).
+ */
+@utility touch-target {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      height: 100%;
+      min-width: 2.5rem;
+      min-height: 2.5rem;
+      translate: -50% -50%;
+    }
+  }
+}
+
+@property --stack-gap {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+    /* Anchors and focused fields stop below the sticky header (4rem, plus the nav row
+       under it on small screens in the signed-in areas). */
+    scroll-padding-top: 5.5rem;
+  }
+  html:has([data-app-shell]) {
+    scroll-padding-top: 8rem;
+    @media (width >= 64rem) {
+      scroll-padding-top: 5.5rem;
+    }
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply min-h-dvh bg-background text-foreground antialiased;
+  }
+  ::selection {
+    background-color: color-mix(in oklch, var(--brand) 35%, transparent);
+  }
+  /* See the stack-* utility. */
+  [data-slot="page-header"] {
+    --header-gap: 2.5rem;
+    margin-bottom: max(0px, calc(var(--header-gap) - var(--stack-gap, 0px)));
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/*
+ * The back link above a page title: a 40px tap area whose text sits 0.5rem above the
+ * title, inside a stack-* wrapper or not. Unlayered, so it wins over utility margins.
+ */
+[data-slot="back-link"] {
+  margin-block-start: -0.625rem;
+  margin-block-end: calc(-0.125rem - var(--stack-gap, 0px));
+}
+
+/*
+ * <Table mobile="stack"> on phones: each row becomes a card-like block. The primary cell
+ * leads; labelled cells read "label … value". Header cells stay for screen readers only.
+ * Unlayered so it wins over the cells' padding and alignment utilities.
+ */
+@media (width < 40rem) {
+  table[data-mobile="stack"],
+  table[data-mobile="stack"] > tbody {
+    display: block;
+  }
+  table[data-mobile="stack"] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table[data-mobile="stack"] > tbody > tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding-block: 0.875rem;
+  }
+  table[data-mobile="stack"] > tbody > tr > td {
+    display: block;
+    height: auto;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    max-width: none;
+  }
+  table[data-mobile="stack"] > tbody > tr > td[data-primary] {
+    order: -1;
+    margin-bottom: 0.125rem;
+  }
+  table[data-mobile="stack"] > tbody > tr > td[data-label] {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: end;
+  }
+  table[data-mobile="stack"] > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    font-weight: 400;
+    color: var(--muted-foreground);
+    text-align: start;
+  }
+}
+
+/*
+ * Focus rings. Controls pair `outline-hidden` (no outline at rest) with
+ * `focus-visible:outline-2`, but Tailwind's outline-hidden/outline-none also set
+ * --tw-outline-style: none, and outline-2 draws with that variable, so the ring stayed
+ * invisible. Restore the style while focused. Unlayered, so it wins over the utilities.
+ */
+:focus-visible,
+input:focus-within {
+  --tw-outline-style: solid;
+}
+
+/* Suppress color transitions while the theme flips, so nothing "fades" between themes. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal {
+    animation: none !important;
+  }
+  /* Page transitions and the moving tab indicator: swap instantly. */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}
+
+/*
+ * Page transitions (see components/motion/page-transition.tsx). The header and the rest
+ * of the frame stay still; only the page area fades in, with a short rise going forward
+ * and a short drop going back. The active tab's pill glides to the new tab.
+ */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+::view-transition-group(.page-forward),
+::view-transition-group(.page-back),
+::view-transition-group(.page-fade) {
+  animation: none;
+}
+::view-transition-old(.page-forward),
+::view-transition-old(.page-back),
+::view-transition-old(.page-fade) {
+  animation: 110ms ease-in both vt-fade-out;
+}
+::view-transition-new(.page-forward) {
+  animation: 280ms var(--ease-out-quint) 70ms both vt-rise;
+}
+::view-transition-new(.page-back) {
+  animation: 280ms var(--ease-out-quint) 70ms both vt-drop;
+}
+::view-transition-new(.page-fade) {
+  animation: 180ms ease-out 50ms both vt-fade-in;
+}
+
+::view-transition-group(.nav-pill) {
+  z-index: 101;
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-out-quint);
+}
+/* Keep each pill at its own size (no stretched text) and crossfade them as they move. */
+::view-transition-old(.nav-pill),
+::view-transition-new(.nav-pill) {
+  inline-size: auto;
+  block-size: 100%;
+  left: 50%;
+  translate: -50% 0;
+  animation-duration: 320ms;
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vt-rise {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+@keyframes vt-drop {
+  from {
+    opacity: 0;
+    translate: 0 -0.375rem;
+  }
+}

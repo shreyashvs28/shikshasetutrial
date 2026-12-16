@@ -1,0 +1,14 @@
+﻿.next
+node_modules
+coverage
+out
+build
+package-lock.json
+next-env.d.ts
+src/generated
+prisma/migrations
+# Written and re-added by `next dev`; leave as generated.
+AGENTS.md
+# Test run output (Playwright reports, logs)
+tests/.logs
+design-review

@@ -1,0 +1,1049 @@
+// ClassRefer data model (Prisma ORM 7, PostgreSQL).
+//
+// Conventions
+// - Money is integer paise (Rs 1 = 100). Percentages are basis points (1500 = 15%).
+// - Timestamps are timestamptz in UTC; the UI shows them in IST.
+// - IDs are UUIDv7 strings (time-ordered). Kept as text so Better Auth can also write users.
+// - Tables and columns are snake_case in Postgres, camelCase in TypeScript.
+//
+// Rules Prisma cannot express (CHECK constraints, triggers, the status state machine,
+// the append-only audit log, wallet balance maintenance) live in
+// prisma/migrations/*_integrity_rules/migration.sql. Fields marked "set by the database"
+// use @default(dbgenerated()) and are filled by those triggers.
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+/// STUDENT signs up publicly. CLASS accounts (a partner class's staff) and ADMIN
+/// accounts are never self-service.
+enum Role {
+  STUDENT
+  CLASS
+  ADMIN
+
+  @@map("role")
+}
+
+/// Permissions of a CLASS account inside its class.
+enum PartnerRole {
+  OWNER
+  STAFF
+
+  @@map("partner_role")
+}
+
+/// Who performed a status change. SYSTEM is scheduled work (expiry) with no user.
+enum AuditActor {
+  STUDENT
+  CLASS
+  ADMIN
+  SYSTEM
+
+  @@map("audit_actor")
+}
+
+enum ClassPartnerStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+
+  @@map("class_partner_status")
+}
+
+enum ExamTrack {
+  JEE
+  NEET
+  MHT_CET
+  FOUNDATION
+  OLYMPIAD
+  BOARDS
+  CA
+  CUET
+  UPSC
+  MPSC
+
+  @@map("exam_track")
+}
+
+enum CourseMode {
+  CLASSROOM
+  ONLINE
+  HYBRID
+
+  @@map("course_mode")
+}
+
+/// The coupon journey. Stored on Enrollment; see src/lib/coupon-status.ts for the transition table.
+enum CouponStatus {
+  COUPON_ISSUED
+  APPLIED
+  ADMITTED
+  FEE_PAID
+  REJECTED
+  EXPIRED
+  CANCELLED
+
+  @@map("coupon_status")
+}
+
+enum ReferralStatus {
+  /// Friend signed up with the code; no fee paid yet.
+  PENDING
+  /// Friend's first enrollment reached FEE_PAID and a reward slot (1-10) was assigned.
+  QUALIFIED
+  /// Friend paid, but the referrer already had 10 rewarded referrals.
+  CAP_REACHED
+  /// Withdrawn after review (fraud, refund, duplicate account).
+  VOID
+
+  @@map("referral_status")
+}
+
+enum WalletTransactionType {
+  REFERRAL_REWARD
+  REWARD_REVERSAL
+  /// One-time bonus when the referrer reaches a tier (3, 5 or 10 rewarded friends).
+  TIER_BONUS
+  /// Takes a tier bonus back after a voided referral drops the referrer below the tier.
+  TIER_BONUS_REVERSAL
+  PAYOUT
+  PAYOUT_REVERSAL
+  ADJUSTMENT
+
+  @@map("wallet_transaction_type")
+}
+
+/// UPI payout lifecycle. Admin pays manually and records the bank reference (UTR).
+enum PayoutStatus {
+  REQUESTED
+  PAID
+  REJECTED
+
+  @@map("payout_status")
+}
+
+enum NotificationType {
+  COUPON_ISSUED
+  COUPON_STATUS_CHANGED
+  COUPON_EXPIRING
+  ADMISSION_ACTION_NEEDED
+  REFERRAL_JOINED
+  REFERRAL_QUALIFIED
+  REFERRAL_TIER_UNLOCKED
+  PAYOUT_REQUESTED
+  PAYOUT_PAID
+  PAYOUT_REJECTED
+  /// To admins: a student reported a problem.
+  DISPUTE_OPENED
+  /// To the student: an admin resolved or dismissed their report.
+  DISPUTE_CLOSED
+  /// To a referrer: the friend's admission was cancelled, so the reward was taken back.
+  REFERRAL_REVERSED
+
+  @@map("notification_type")
+}
+
+/// What a student's problem report is about.
+enum DisputeCategory {
+  COUPON_NOT_ACCEPTED
+  WRONG_FEE
+  WRONG_STATUS
+  OTHER
+
+  @@map("dispute_category")
+}
+
+/// OPEN until an admin closes it, once, as RESOLVED or DISMISSED with a reply.
+enum DisputeStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+
+  @@map("dispute_status")
+}
+
+/// A way to send a notification besides the in-app list. Adding WhatsApp or SMS is a new
+/// value here plus one channel in src/server/notifications/channels.
+enum NotificationChannel {
+  EMAIL
+
+  @@map("notification_channel")
+}
+
+/// What a notification is about, for the student's email settings.
+enum NotificationCategory {
+  /// Coupon issued, status changes, replies to problem reports.
+  COUPON_UPDATES
+  /// Coupon expiry reminders.
+  REMINDERS
+  /// Referral rewards and bonuses, rewards taken back, payouts.
+  REWARDS
+
+  @@map("notification_category")
+}
+
+enum DeliveryStatus {
+  /// Waiting to be sent, or to be tried again at next_attempt_at.
+  PENDING
+  SENT
+  /// Not sent on purpose; skip_reason says why.
+  SKIPPED
+  /// Given up: a permanent error, or too many failed attempts.
+  FAILED
+
+  @@map("delivery_status")
+}
+
+enum DeliverySkipReason {
+  /// The address isn't confirmed.
+  UNVERIFIED
+  /// The person turned this kind of message off, or unsubscribed.
+  OPTED_OUT
+  /// No address on this channel.
+  NO_ADDRESS
+
+  @@map("delivery_skip_reason")
+}
+
+/// Who did something, in the activity log. ANONYMOUS is someone not signed in (a failed
+/// sign-in, a password reset request).
+enum ActivityActor {
+  STUDENT
+  CLASS
+  ADMIN
+  SYSTEM
+  ANONYMOUS
+
+  @@map("activity_actor")
+}
+
+/// What happened, in the activity log (everything that isn't an admin change or a coupon
+/// status change, which have their own logs).
+enum ActivityAction {
+  SIGNED_UP
+  SIGNED_IN
+  SIGN_IN_FAILED
+  SIGNED_OUT
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET
+  CLASS_INVITE_ACCEPTED
+  EMAIL_VERIFIED
+  TWO_FACTOR_ENABLED
+  TWO_FACTOR_DISABLED
+  BACKUP_CODES_REGENERATED
+  PAYOUT_REQUESTED
+  DISPUTE_OPENED
+  PHONE_ADDED
+  LEADERBOARD_CHANGED
+  EMAIL_SETTINGS_CHANGED
+  UNSUBSCRIBED
+  COUPON_LOOKED_UP
+  RECEIPT_UPLOADED
+  RECEIPT_OPENED
+  DATA_EXPORTED
+  REWARD_CREDITED
+  TIER_BONUS_CREDITED
+  FRAUD_FLAG_RAISED
+  DAILY_JOB_RAN
+  FRAUD_SCAN_RUN
+  AUDIT_LOG_VERIFIED
+  EMAIL_RETRIED
+
+  @@map("activity_action")
+}
+
+/// The kind of record an activity is about.
+enum ActivityTarget {
+  USER
+  ENROLLMENT
+  PAYOUT
+  DISPUTE
+  RECEIPT
+  REFERRAL
+  FRAUD_FLAG
+  NOTIFICATION
+
+  @@map("activity_target")
+}
+
+/// What an admin did. Every admin change writes one AdminAction row.
+enum AdminActionType {
+  CLASS_CREATED
+  CLASS_DETAILS_CHANGED
+  CLASS_TERMS_CHANGED
+  CLASS_APPROVED
+  CLASS_SUSPENDED
+  CLASS_REACTIVATED
+  COURSE_CREATED
+  COURSE_CHANGED
+  COURSE_OPENED
+  COURSE_CLOSED
+  CLASS_ACCOUNT_CREATED
+  CLASS_INVITE_SENT
+  ENROLLMENT_STATUS_CHANGED
+  REFERRAL_VOIDED
+  PAYOUT_PAID
+  PAYOUT_REJECTED
+  DISPUTE_CLOSED
+  FRAUD_FLAG_RAISED
+  FRAUD_FLAG_DISMISSED
+  FRAUD_FLAG_CONFIRMED
+
+  @@map("admin_action_type")
+}
+
+/// The kind of record an admin action changed.
+enum AdminTarget {
+  CLASS
+  COURSE
+  USER
+  ENROLLMENT
+  REFERRAL
+  PAYOUT
+  DISPUTE
+  FRAUD_FLAG
+
+  @@map("admin_target")
+}
+
+/// Why something is in the fraud queue. MANUAL is raised by an admin; the rest are
+/// raised automatically (src/server/admin/fraud-signals.ts).
+enum FraudSignal {
+  /// A class declined or lost many applied students in 30 days.
+  HIGH_DECLINE_RATE
+  /// Admitted, but no fee recorded after 21 days.
+  ADMITTED_NO_FEE
+  /// More collected than the coupon fee.
+  OVERCHARGED
+  /// One UPI ID on payouts for different students.
+  SHARED_UPI
+  /// A referrer and their friend signed in from the same IP address.
+  SAME_IP_REFERRAL
+  /// Several of one referrer's friends paid within 7 days.
+  REFERRAL_BURST
+  /// Several "wrong fee" reports against one class in 30 days.
+  WRONG_FEE_REPORTS
+  /// An admission was cancelled after the referral reward had been withdrawn.
+  REWARD_NOT_RECOVERED
+  /// A referrer and their friend signed in on the same device.
+  SAME_DEVICE_REFERRAL
+  /// A referred student's email is the same mailbox as another account's.
+  SAME_MAILBOX
+  /// A friend's phone number is in the referrer's UPI ID (or the other way round).
+  PHONE_IN_UPI
+  MANUAL
+
+  @@map("fraud_signal")
+}
+
+/// OPEN until an admin dismisses or confirms it, once, with a note.
+enum FraudFlagStatus {
+  OPEN
+  DISMISSED
+  CONFIRMED
+
+  @@map("fraud_flag_status")
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+/// Login identity for every role. Columns follow Better Auth's user table (plus the
+/// two-factor plugin's twoFactorEnabled). role, partnerId and partnerRole can never
+/// be set through the auth API (input: false in src/server/auth).
+model User {
+  id               String       @id @default(uuid(7))
+  name             String
+  /// Stored lowercase (CHECK).
+  email            String       @unique
+  emailVerified    Boolean      @default(false) @map("email_verified")
+  image            String?
+  role             Role         @default(STUDENT)
+  /// Set only for CLASS users (CHECK). One class per CLASS account.
+  partnerId        String?      @map("partner_id")
+  partnerRole      PartnerRole? @map("partner_role")
+  twoFactorEnabled Boolean      @default(false) @map("two_factor_enabled")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  partner                 ClassPartner?            @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  studentProfile          StudentProfile?
+  statusChanges           StatusHistory[]
+  processedPayouts        WalletTransaction[]      @relation("PayoutProcessedBy")
+  closedDisputes          Dispute[]                @relation("DisputeClosedBy")
+  uploadedReceipts        ReceiptFile[]            @relation("ReceiptUploadedBy")
+  adminActions            AdminAction[]            @relation("AdminActionActor")
+  raisedFlags             FraudFlag[]              @relation("FraudFlagRaisedBy")
+  reviewedFlags           FraudFlag[]              @relation("FraudFlagReviewedBy")
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  activities              ActivityEvent[]          @relation("ActivityActor")
+  activityAbout           ActivityEvent[]          @relation("ActivitySubject")
+  devices                 DeviceSighting[]
+  sessions                Session[]
+  accounts                Account[]
+  twoFactors              TwoFactor[]
+
+  @@index([partnerId])
+  @@map("users")
+}
+
+// ---------------------------------------------------------------------------
+// Better Auth (sessions, credentials, tokens, 2FA, rate limits)
+// ---------------------------------------------------------------------------
+
+/// A signed-in browser. Stored in the database so it can be revoked.
+model Session {
+  id        String   @id @default(uuid(7))
+  userId    String   @map("user_id")
+  /// Opaque value held in the session cookie.
+  token     String   @unique
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// A way to sign in: "credential" (email + password, scrypt hash) or an OAuth
+/// provider such as "google" (students only).
+model Account {
+  id                    String    @id @default(uuid(7))
+  userId                String    @map("user_id")
+  /// The provider's id for the user ("credential" uses the user id).
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+/// Short-lived tokens: password reset, email verification, 2FA challenges, OAuth state.
+model Verification {
+  id         String   @id @default(uuid(7))
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@index([expiresAt])
+  @@map("verifications")
+}
+
+/// TOTP authenticator (secret and backup codes are encrypted with BETTER_AUTH_SECRET).
+model TwoFactor {
+  id                      String    @id @default(uuid(7))
+  userId                  String    @unique @map("user_id")
+  secret                  String
+  backupCodes             String    @map("backup_codes")
+  /// False until the user confirms enrollment with a first code.
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factors")
+}
+
+/// Request counters for auth rate limiting (shared across server instances).
+model RateLimit {
+  id          String @id @default(uuid(7))
+  key         String @unique
+  count       Int
+  /// Epoch milliseconds of the latest counted request (or window start).
+  lastRequest BigInt @map("last_request")
+
+  @@index([lastRequest])
+  @@map("rate_limits")
+}
+
+model StudentProfile {
+  id                 String     @id @default(uuid(7))
+  userId             String     @unique @map("user_id")
+  /// E.164 Indian mobile, e.g. +919822012345. Unique: one account per phone.
+  phone              String?    @unique
+  dateOfBirth        DateTime?  @map("date_of_birth") @db.Date
+  city               String     @default("Pune")
+  locality           String?
+  /// What the student is studying now, e.g. "Class 11 Science".
+  currentStudy       String?    @map("current_study")
+  targetExam         ExamTrack? @map("target_exam")
+  /// Personal referral code used in /r/{code}. Immutable after creation.
+  referralCode       String     @unique @map("referral_code")
+  /// Cached sum of the wallet ledger. Maintained only by the wallet trigger.
+  walletBalancePaise Int        @default(0) @map("wallet_balance_paise")
+  /// Shown on the referral leaderboard (first name, last initial, area). Off until the
+  /// student turns it on.
+  leaderboardOptIn   Boolean    @default(false) @map("leaderboard_opt_in")
+  onboardedAt        DateTime?  @map("onboarded_at") @db.Timestamptz(3)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  enrollments        Enrollment[]
+  referralsMade      Referral[]          @relation("Referrer")
+  referredBy         Referral?           @relation("Referee")
+  walletTransactions WalletTransaction[]
+  disputes           Dispute[]
+  fraudFlags         FraudFlag[]
+
+  @@map("student_profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Classes and courses
+// ---------------------------------------------------------------------------
+
+model ClassPartner {
+  id                 String             @id @default(uuid(7))
+  slug               String             @unique
+  name               String
+  tagline            String?
+  description        String?
+  status             ClassPartnerStatus @default(PENDING)
+  /// Discount the class gives ClassRefer students. Editable by admin; snapshotted on each coupon.
+  discountBps        Int                @map("discount_bps")
+  /// Org commission on each FEE_PAID admission. Snapshotted on each coupon.
+  commissionBps      Int                @map("commission_bps")
+  /// How long a new coupon stays valid.
+  couponValidityDays Int                @default(14) @map("coupon_validity_days")
+  addressLine        String             @map("address_line")
+  locality           String
+  city               String             @default("Pune")
+  pincode            String
+  phone              String
+  email              String
+  website            String?
+  establishedYear    Int?               @map("established_year")
+  verifiedAt         DateTime?          @map("verified_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members      User[]
+  courses      Course[]
+  enrollments  Enrollment[]
+  receiptFiles ReceiptFile[]
+  adminActions AdminAction[]
+  fraudFlags   FraudFlag[]
+  activities   ActivityEvent[]
+
+  @@index([status, locality])
+  @@map("class_partners")
+}
+
+model Course {
+  id             String     @id @default(uuid(7))
+  partnerId      String     @map("partner_id")
+  slug           String
+  title          String
+  description    String?
+  examTrack      ExamTrack  @map("exam_track")
+  mode           CourseMode @default(CLASSROOM)
+  durationMonths Int        @map("duration_months")
+  /// Whole rupees, in paise (CHECK).
+  baseFeePaise   Int        @map("base_fee_paise")
+  batchStartsOn  DateTime?  @map("batch_starts_on") @db.Date
+  isActive       Boolean    @default(true) @map("is_active")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  partner     ClassPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  enrollments Enrollment[]
+
+  @@unique([partnerId, slug])
+  /// Target of Enrollment's composite foreign key, which guarantees enrollment.partnerId matches the course.
+  @@unique([id, partnerId], map: "courses_id_partner_id_key")
+  @@index([examTrack, isActive])
+  @@map("courses")
+}
+
+// ---------------------------------------------------------------------------
+// Coupon journey
+// ---------------------------------------------------------------------------
+
+/// One student's journey with one course, from coupon issue to fee paid (or an early exit).
+/// Status changes only by inserting a StatusHistory row; a trigger applies it here.
+model Enrollment {
+  id                   String       @id @default(uuid(7))
+  studentId            String       @map("student_id")
+  courseId             String       @map("course_id")
+  /// Same as the course's partner (composite FK). Denormalized for partner queues.
+  partnerId            String       @map("partner_id")
+  status               CouponStatus @default(COUPON_ISSUED)
+  /// Milestones are set by the database from the StatusHistory event time.
+  appliedAt            DateTime?    @map("applied_at") @db.Timestamptz(3)
+  admittedAt           DateTime?    @map("admitted_at") @db.Timestamptz(3)
+  feePaidAt            DateTime?    @map("fee_paid_at") @db.Timestamptz(3)
+  /// When it reached REJECTED, EXPIRED or CANCELLED.
+  closedAt             DateTime?    @map("closed_at") @db.Timestamptz(3)
+  /// Recorded by the class at FEE_PAID (copied from the StatusHistory event).
+  amountCollectedPaise Int?         @map("amount_collected_paise")
+  feeReceiptNumber     String?      @map("fee_receipt_number")
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student    StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  course     Course          @relation(fields: [courseId, partnerId], references: [id, partnerId], onDelete: Restrict)
+  partner    ClassPartner    @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  coupon     Coupon?
+  history    StatusHistory[]
+  referral   Referral?       @relation("QualifyingEnrollment")
+  disputes   Dispute[]
+  receipts   ReceiptFile[]
+  fraudFlags FraudFlag[]
+
+  /// One active coupon per student per course. Re-issue is allowed after FEE_PAID,
+  /// REJECTED, EXPIRED or CANCELLED.
+  /// (Predicate written in Postgres's normalized form so Prisma sees no drift.)
+  @@unique([studentId, courseId], map: "enrollments_one_active_coupon_per_student_course", where: raw("status = ANY (ARRAY['COUPON_ISSUED'::coupon_status, 'APPLIED'::coupon_status, 'ADMITTED'::coupon_status])"))
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([partnerId, status, updatedAt(sort: Desc)])
+  @@index([courseId])
+  @@index([status, createdAt])
+  @@map("enrollments")
+}
+
+/// The single-use voucher for an enrollment. Immutable once written.
+/// Price fields are a snapshot of the class's terms and the course fee, taken by the
+/// database at insert time, so later edits never change an issued coupon.
+model Coupon {
+  id              String   @id @default(uuid(7))
+  enrollmentId    String   @unique @map("enrollment_id")
+  /// Crockford Base32, e.g. CR-7KQ4M-9XT2B.
+  code            String   @unique
+  issuedAt        DateTime @default(now()) @map("issued_at") @db.Timestamptz(3)
+  /// Set by the database: issuedAt + the class's couponValidityDays.
+  expiresAt       DateTime @default(dbgenerated()) @map("expires_at") @db.Timestamptz(3)
+  /// Snapshot, set by the database. If the app passes a value it must match the live
+  /// value, so a price change between preview and issue is caught.
+  baseFeePaise    Int      @default(dbgenerated()) @map("base_fee_paise")
+  discountBps     Int      @default(dbgenerated()) @map("discount_bps")
+  discountPaise   Int      @default(dbgenerated()) @map("discount_paise")
+  finalFeePaise   Int      @default(dbgenerated()) @map("final_fee_paise")
+  commissionBps   Int      @default(dbgenerated()) @map("commission_bps")
+  commissionPaise Int      @default(dbgenerated()) @map("commission_paise")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+
+  @@index([expiresAt])
+  @@map("coupons")
+}
+
+/// Append-only audit log of every status change. Inserting a row is how a status changes:
+/// a trigger validates the transition and actor, then updates the enrollment.
+/// Rows can never be updated or deleted, and each row hashes the previous one.
+model StatusHistory {
+  id                   String        @id @default(uuid(7))
+  enrollmentId         String        @map("enrollment_id")
+  /// 1, 2, 3... per enrollment. Set by the database.
+  seq                  Int           @default(dbgenerated())
+  /// Null only on the first row (issue).
+  fromStatus           CouponStatus? @map("from_status")
+  toStatus             CouponStatus  @map("to_status")
+  actorRole            AuditActor    @map("actor_role")
+  /// Null only when actorRole is SYSTEM.
+  actorId              String?       @map("actor_id")
+  note                 String?
+  /// Required on the ADMITTED -> FEE_PAID event.
+  amountCollectedPaise Int?          @map("amount_collected_paise")
+  receiptNumber        String?       @map("receipt_number")
+  /// SHA-256 hex of the previous row in this enrollment's chain. Set by the database.
+  prevHash             String?       @default(dbgenerated()) @map("prev_hash") @db.Char(64)
+  /// SHA-256 hex of this row's content plus prevHash. Set by the database.
+  hash                 String        @default(dbgenerated()) @db.Char(64)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  actor      User?      @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([enrollmentId, seq])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@map("status_history")
+}
+
+/// A fee receipt (photo or PDF) the class attached to a fee-paid admission. The file
+/// lives in a private Supabase Storage bucket at storagePath; only the class (through
+/// the app, with a short-lived signed link) can open it. Rows are immutable.
+model ReceiptFile {
+  id           String   @id @default(uuid(7))
+  enrollmentId String   @map("enrollment_id")
+  /// The enrollment's class (checked by the database). Denormalized for scoping.
+  partnerId    String   @map("partner_id")
+  /// "<partnerId>/<enrollmentId>/<id>.<ext>" inside the receipts bucket.
+  storagePath  String   @unique @map("storage_path")
+  /// The name the file had on the uploader's device (shown and used for downloads).
+  fileName     String   @map("file_name")
+  /// Detected from the file's bytes, not taken from the browser.
+  contentType  String   @map("content_type")
+  sizeBytes    Int      @map("size_bytes")
+  /// SHA-256 hex of the stored bytes.
+  sha256       String   @db.Char(64)
+  uploadedById String   @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  enrollment Enrollment   @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  partner    ClassPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  uploadedBy User         @relation("ReceiptUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([enrollmentId, createdAt])
+  @@index([partnerId, createdAt])
+  @@map("receipt_files")
+}
+
+/// A problem a student reported with one of their enrollments, for the ClassRefer team.
+/// It never changes the coupon's status, and class staff can't see it. The report itself
+/// is immutable; an admin closes it once with a reply the student sees.
+model Dispute {
+  id           String          @id @default(uuid(7))
+  enrollmentId String          @map("enrollment_id")
+  /// The enrollment's own student (checked by the database).
+  studentId    String          @map("student_id")
+  category     DisputeCategory
+  /// 20-2000 characters (CHECK).
+  message      String
+  status       DisputeStatus   @default(OPEN)
+  /// The admin's reply to the student. Required once closed (CHECK).
+  resolution   String?
+  closedById   String?         @map("closed_by_id")
+  closedAt     DateTime?       @map("closed_at") @db.Timestamptz(3)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  enrollment Enrollment     @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  closedBy   User?          @relation("DisputeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+
+  /// One open report per enrollment at a time.
+  @@unique([enrollmentId], map: "disputes_one_open_per_enrollment", where: raw("(status = 'OPEN'::dispute_status)"))
+  @@index([enrollmentId, createdAt(sort: Desc)])
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("disputes")
+}
+
+// ---------------------------------------------------------------------------
+// Referrals, wallet, notifications
+// ---------------------------------------------------------------------------
+
+/// A student who joined with another student's referral code. Attribution is
+/// unlimited; at most 10 referrals per referrer can be rewarded (reward slots 1-10).
+model Referral {
+  id                     String         @id @default(uuid(7))
+  referrerId             String         @map("referrer_id")
+  /// A student can be referred only once, ever.
+  refereeId              String         @unique @map("referee_id")
+  status                 ReferralStatus @default(PENDING)
+  /// 1-10 while QUALIFIED, otherwise null. Unique per referrer: the cap. Set by the database.
+  rewardSlot             Int?           @map("reward_slot")
+  /// The referee's enrollment whose FEE_PAID qualified this referral.
+  qualifyingEnrollmentId String?        @unique @map("qualifying_enrollment_id")
+  qualifiedAt            DateTime?      @map("qualified_at") @db.Timestamptz(3)
+  voidedAt               DateTime?      @map("voided_at") @db.Timestamptz(3)
+  voidReason             String?        @map("void_reason")
+  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  referrer             StudentProfile      @relation("Referrer", fields: [referrerId], references: [id], onDelete: Restrict)
+  referee              StudentProfile      @relation("Referee", fields: [refereeId], references: [id], onDelete: Restrict)
+  qualifyingEnrollment Enrollment?         @relation("QualifyingEnrollment", fields: [qualifyingEnrollmentId], references: [id], onDelete: Restrict)
+  walletTransactions   WalletTransaction[]
+  fraudFlags           FraudFlag[]
+
+  @@unique([referrerId, rewardSlot], map: "referrals_reward_slot_per_referrer_key")
+  @@index([referrerId, status])
+  @@map("referrals")
+}
+
+/// Append-only wallet ledger. Inserting a row updates the cached balance on the student's
+/// profile. Only the payout review fields can change after insert.
+model WalletTransaction {
+  id                String                @id @default(uuid(7))
+  studentId         String                @map("student_id")
+  type              WalletTransactionType
+  /// Signed: credits are positive, debits negative.
+  amountPaise       Int                   @map("amount_paise")
+  /// Running balance after this row. Set by the database.
+  balanceAfterPaise Int                   @default(dbgenerated()) @map("balance_after_paise")
+  /// When this credit can be withdrawn. Rewards are held for REWARD_HOLD_DAYS.
+  /// Defaults to createdAt (set by the database).
+  availableAt       DateTime              @default(dbgenerated()) @map("available_at") @db.Timestamptz(3)
+  referralId        String?               @map("referral_id")
+  /// The row this one reverses (REWARD_REVERSAL, TIER_BONUS_REVERSAL, PAYOUT_REVERSAL).
+  reversesId        String?               @unique @map("reverses_id")
+  /// TIER_BONUS only: the tier reached (3, 5 or 10). The amount follows the tier (CHECK).
+  bonusTier         Int?                  @map("bonus_tier")
+  payoutStatus      PayoutStatus?         @map("payout_status")
+  payoutUpiId       String?               @map("payout_upi_id")
+  /// UTR / bank reference recorded by admin when the payout is sent.
+  payoutReference   String?               @unique @map("payout_reference")
+  processedById     String?               @map("processed_by_id")
+  processedAt       DateTime?             @map("processed_at") @db.Timestamptz(3)
+  note              String?
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  student     StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  referral    Referral?          @relation(fields: [referralId], references: [id], onDelete: Restrict)
+  reverses    WalletTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy  WalletTransaction? @relation("Reversal")
+  processedBy User?              @relation("PayoutProcessedBy", fields: [processedById], references: [id], onDelete: Restrict)
+  fraudFlags  FraudFlag[]
+
+  /// At most one reward and one reward reversal per referral.
+  @@unique([referralId, type])
+  /// One payout request waiting for review per student.
+  @@unique([studentId], map: "wallet_transactions_one_open_payout_per_student", where: raw("(payout_status = 'REQUESTED'::payout_status)"))
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([createdAt], map: "wallet_transactions_payout_queue_idx", where: raw("payout_status = 'REQUESTED'"))
+  @@map("wallet_transactions")
+}
+
+/// In-app notification. Other channels (email) each get a NotificationDelivery row.
+model Notification {
+  id        String           @id @default(uuid(7))
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  body      String
+  /// In-app link, e.g. /student/coupons/{id}.
+  href      String?
+  /// Prevents duplicates when the same event is processed twice.
+  dedupeKey String?          @map("dedupe_key")
+  /// The facts behind the message (class, course, code, fees...), for the email's
+  /// details block. Shape per type in src/server/notifications/data.ts.
+  data      Json?
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)], map: "notifications_unread_idx", where: raw("read_at IS NULL"))
+  @@map("notifications")
+}
+
+/// Sending one notification on one channel (the outbox). Written in the same transaction
+/// as the notification; sent after the response and retried with backoff.
+model NotificationDelivery {
+  id                String              @id @default(uuid(7))
+  notificationId    String              @map("notification_id")
+  channel           NotificationChannel
+  status            DeliveryStatus      @default(PENDING)
+  skipReason        DeliverySkipReason? @map("skip_reason")
+  /// Times a sender picked it up.
+  attempts          Int                 @default(0)
+  /// Not tried before this time (backoff after a failure).
+  nextAttemptAt     DateTime            @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  /// A sender is working on it until then; afterwards another may pick it up.
+  lockedUntil       DateTime?           @map("locked_until") @db.Timestamptz(3)
+  /// The address it went (or would have gone) to.
+  recipient         String?
+  /// The provider's message id (Resend's email id).
+  providerMessageId String?             @map("provider_message_id")
+  lastError         String?             @map("last_error")
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([nextAttemptAt], map: "notification_deliveries_due_idx", where: raw("status = 'PENDING'"))
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("notification_deliveries")
+}
+
+/// A person's choice for one kind of message on one channel. No row means on.
+model NotificationPreference {
+  userId    String               @map("user_id")
+  channel   NotificationChannel
+  category  NotificationCategory
+  enabled   Boolean
+  updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, channel, category])
+  @@map("notification_preferences")
+}
+
+/// Append-only, hash-chained log of what students, class staff, admins (beyond their
+/// changes, which are in admin_actions) and the system did: sign-ins, payout requests,
+/// exports, receipts opened, rewards credited, the daily job. Rows can never be changed.
+model ActivityEvent {
+  id         String          @id @default(uuid(7))
+  /// 1, 2, 3... across the whole log. Set by the database.
+  seq        Int             @unique @default(dbgenerated())
+  actorRole  ActivityActor   @map("actor_role")
+  /// Null for SYSTEM and ANONYMOUS.
+  actorId    String?         @map("actor_id")
+  /// The account the event is about: the actor, or the account a failed sign-in tried.
+  userId     String?         @map("user_id")
+  action     ActivityAction
+  targetType ActivityTarget? @map("target_type")
+  targetId   String?         @map("target_id")
+  /// The class concerned, for filtering.
+  partnerId  String?         @map("partner_id")
+  details    Json?
+  ipAddress  String?         @map("ip_address")
+  userAgent  String?         @map("user_agent")
+  /// SHA-256 hex of the previous row. Set by the database.
+  prevHash   String?         @default(dbgenerated()) @map("prev_hash") @db.Char(64)
+  /// SHA-256 hex of this row's content plus prevHash. Set by the database.
+  hash       String          @default(dbgenerated()) @db.Char(64)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor   User?         @relation("ActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+  user    User?         @relation("ActivitySubject", fields: [userId], references: [id], onDelete: Restrict)
+  partner ClassPartner? @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@index([partnerId, createdAt(sort: Desc)])
+  @@map("activity_log")
+}
+
+// ---------------------------------------------------------------------------
+// Admin audit and fraud review
+// ---------------------------------------------------------------------------
+
+/// Append-only log of every admin change (classes, terms, courses, class accounts,
+/// payouts, disputes, fraud decisions, coupon overrides). One hash chain across the
+/// whole table: each row hashes the previous one. Rows can never be updated or deleted.
+model AdminAction {
+  id         String          @id @default(uuid(7))
+  /// 1, 2, 3... across all admin actions. Set by the database.
+  seq        Int             @unique @default(dbgenerated())
+  actorId    String          @map("actor_id")
+  action     AdminActionType
+  targetType AdminTarget     @map("target_type")
+  targetId   String          @map("target_id")
+  /// The class the change concerns, when there is one (for filtering).
+  partnerId  String?         @map("partner_id")
+  /// Why. Required for terms changes, suspensions, overrides and fraud decisions (trigger).
+  reason     String?
+  /// The changed fields before and after the change (only what changed).
+  before     Json?           @map("before_values")
+  after      Json?           @map("after_values")
+  /// SHA-256 hex of the previous row. Set by the database.
+  prevHash   String?         @default(dbgenerated()) @map("prev_hash") @db.Char(64)
+  /// SHA-256 hex of this row's content plus prevHash. Set by the database.
+  hash       String          @default(dbgenerated()) @db.Char(64)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor   User          @relation("AdminActionActor", fields: [actorId], references: [id], onDelete: Restrict)
+  partner ClassPartner? @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([partnerId, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("admin_actions")
+}
+
+/// An item in the fraud queue: a warning sign found automatically, or a flag an admin
+/// raised. It points at what to look at (a class, an admission, a student, a referral or
+/// a payout). An admin closes it once, as DISMISSED or CONFIRMED, with a note.
+model FraudFlag {
+  id           String          @id @default(uuid(7))
+  signal       FraudSignal
+  status       FraudFlagStatus @default(OPEN)
+  /// One automatic flag per piece of evidence, e.g. "overcharged:<enrollment id>".
+  /// Null for manual flags.
+  dedupeKey    String?         @unique @map("dedupe_key")
+  /// What to look at, in a sentence (10-500 characters).
+  summary      String
+  /// The numbers behind an automatic flag.
+  evidence     Json?
+  partnerId    String?         @map("partner_id")
+  enrollmentId String?         @map("enrollment_id")
+  studentId    String?         @map("student_id")
+  referralId   String?         @map("referral_id")
+  /// A PAYOUT wallet entry.
+  payoutId     String?         @map("payout_id")
+  /// The admin who raised a manual flag.
+  raisedById   String?         @map("raised_by_id")
+  reviewedById String?         @map("reviewed_by_id")
+  reviewedAt   DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote   String?         @map("review_note")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  partner    ClassPartner?      @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  enrollment Enrollment?        @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  student    StudentProfile?    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  referral   Referral?          @relation(fields: [referralId], references: [id], onDelete: Restrict)
+  payout     WalletTransaction? @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  raisedBy   User?              @relation("FraudFlagRaisedBy", fields: [raisedById], references: [id], onDelete: Restrict)
+  reviewedBy User?              @relation("FraudFlagReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([partnerId, createdAt(sort: Desc)])
+  @@index([enrollmentId])
+  @@index([studentId])
+  @@index([referralId])
+  @@index([payoutId])
+  @@map("fraud_flags")
+}
+
+/// A device a student signed up or signed in on, for spotting one person behind several
+/// accounts in the referral programme. Only keyed hashes are stored: of the device ID
+/// (a random value in a first-party cookie) and of a few browser traits (screen size,
+/// time zone, language). One row per student and device; each sign-in updates it.
+model DeviceSighting {
+  id          String   @id @default(uuid(7))
+  userId      String   @map("user_id")
+  /// HMAC-SHA256 hex of the device ID cookie.
+  deviceHash  String   @map("device_hash") @db.Char(64)
+  /// HMAC-SHA256 hex of the browser traits at the latest sign-in.
+  traitsHash  String?  @map("traits_hash") @db.Char(64)
+  /// IP address at the latest sign-in.
+  ipAddress   String?  @map("ip_address")
+  signIns     Int      @default(1) @map("sign_ins")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceHash])
+  @@index([deviceHash])
+  @@index([traitsHash])
+  @@map("device_sightings")
+}
