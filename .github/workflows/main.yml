@@ -20,6 +20,7 @@ jobs:
     services:
       postgres:
         image: postgres:17
+
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_postgres_password
@@ -66,22 +67,40 @@ jobs:
         run: npm ci
 
       - name: Check environment configuration
-        run: npm run env:check --if-present
+        run: npm run env:check
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
 
       - name: Run database migrations
-        run: npm run db:migrate --if-present
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["db:migrate"] ? 0 : 1)'; then
+            npm run db:migrate
+          else
+            npx prisma migrate deploy
+          fi
+
+      - name: Seed test database
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["db:seed"] ? 0 : 1)'; then
+            npm run db:seed
+          elif node -e 'process.exit(require("./package.json").scripts?.["seed"] ? 0 : 1)'; then
+            npm run seed
+          else
+            npx prisma db seed
+          fi
 
       - name: Run ESLint
         run: npm run lint --if-present
 
       - name: Run TypeScript checks
-        run: npm run typecheck --if-present
+        run: npm run typecheck
 
       - name: Run unit tests
         run: npm run test --if-present
 
       - name: Run integration tests
-        run: npm run test:integration --if-present
+        run: npm run test:integration
 
       - name: Build project
         run: npm run build
