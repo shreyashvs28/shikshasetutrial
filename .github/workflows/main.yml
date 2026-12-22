@@ -37,8 +37,15 @@ jobs:
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
+
       DATABASE_URL: postgresql://postgres:ci_postgres_password@localhost:5432/classrefer
       MIGRATION_DATABASE_URL: postgresql://postgres:ci_postgres_password@localhost:5432/classrefer
+
+      RESEND_API_KEY: "re_ci_dummy_key"
+      EMAIL_FROM: "Shikshasetu <test@example.com>"
+      BETTER_AUTH_SECRET: "ci-only-test-secret-not-for-production-12345"
+      BETTER_AUTH_URL: "http://localhost:3000"
+      ADMIN_EMAILS: "admin@example.com"
 
     steps:
       - name: Checkout repository
